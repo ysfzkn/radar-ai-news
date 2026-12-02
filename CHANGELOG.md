@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Admin: deployed by GitHub (`.github/workflows/deploy-admin.yml`) when a change under `admin/` lands on `main`: tests, then the remote D1 migrations, then `npm run deploy`. Needs the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 - Admin: a mail to the owner when stories wait for review (table `admin_notices`, migration `0006`): at the first hourly job from 07:00 after new stories arrived, and as a reminder at 07:17, 12:17 and 17:17 while any still wait. The recipient is the secret `ADMIN_MAIL_TO`, else `ADMIN_EMAILS`.
 - An e-mail newsletter, switched on on 2026-11-23; no daily mail has gone out yet and no mail has been seen in a real inbox. Admin: a `subscribers` table (migration `0005`), a subscribe address with double opt-in (a confirmation mail, then a button), one-click unsubscribe that deletes the address, limits on confirmation mails in place of a captcha, and a daily mail of the day's edition sent by the hourly job through Resend between 07:00 and 22:00 Istanbul time, once per reader. The mails are plain tables with no image and no tracking. Site: the subscribe page's form and its notices, and a paragraph in the Künye's privacy section, behind a switch.
 - Admin: a readers page for the newsletter (`/admin/subscribers`, "Aboneler"): counts, languages, the latest edition mailed, every address with its state and dates, and a button that deletes a reader after a confirmation.
