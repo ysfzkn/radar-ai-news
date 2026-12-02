@@ -10,6 +10,8 @@ import { sendDaily } from "./daily";
 import { mailConfig } from "./mail";
 import { ingest } from "./ingest";
 import { newsletter } from "./newsletter";
+import { startNightly } from "./nightly";
+import { notifyOwner } from "./notices";
 import { notifySite, waiter } from "./notify";
 import { publicApi } from "./public";
 import type { Lang, Status } from "./schema";
@@ -536,20 +538,23 @@ app.onError(async (err, c) => {
 app.all("/admin/*", (c) => page(c, { title: COPY.notFoundTitle, active: null, body: notFoundView() }, 404));
 
 // Hourly cron (see wrangler.jsonc): expires review stories aged 72 hours or more, deletes
-// newsletter addresses left unconfirmed for 7 days, and mails today's edition to the readers who
-// have not had it (see src/daily.ts). The newsletter's steps never stop the expiry or each other:
-// a failure is logged by its name only.
+// newsletter addresses left unconfirmed for 7 days, mails today's edition to the readers who have
+// not had it (see src/daily.ts), mails the owner when stories wait for review (src/notices.ts),
+// and in the first hours of the night starts the daily workflow (src/nightly.ts). No step stops
+// another: a failure is logged by its name only.
 async function scheduled(controller: ScheduledController, env: Env, _ctx: ExecutionContext): Promise<void> {
   const now = new Date(controller.scheduledTime);
-  await expireStale(env.DB, now);
   for (const [name, step] of [
-    ["purge", () => purgePending(env.DB, now)],
-    ["daily mail", () => sendDaily(env, now)],
+    ["expiry", () => expireStale(env.DB, now)],
+    ["newsletter: purge", () => purgePending(env.DB, now)],
+    ["newsletter: daily mail", () => sendDaily(env, now)],
+    ["owner notice", () => notifyOwner(env, now)],
+    ["nightly run", () => startNightly(env, now)],
   ] as const) {
     try {
       await step();
     } catch (e) {
-      console.error(`newsletter: ${name} failed`, e instanceof Error ? e.name : "error");
+      console.error(`${name} failed`, e instanceof Error ? e.name : "error");
     }
   }
 }

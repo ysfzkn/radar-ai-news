@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 import httpx
 
 from radar.budget import ISTANBUL, BudgetExceeded, day_start
+from radar.check import CLEARED_REASON, clearable, hold_causes, second_read
 from radar.cluster import WINDOW
 from radar.dedup import WRITTEN_WINDOW, WrittenIndex
 from radar.llm import LLM, LLMError, LLMUnavailable, Refused
@@ -112,6 +113,8 @@ class _Pass:
             "written_backlog": 0,
             "published": 0,
             "review": 0,
+            "checked": 0,
+            "cleared": 0,
             "skipped_thin": 0,
             "skipped_retry": 0,
             "skipped_duplicate": 0,
@@ -188,6 +191,20 @@ class _Pass:
         )
         return open_, scores
 
+    def second_read(self, draft, doc, causes: list[str], reasons: list[str]) -> tuple:
+        """Let the small model read a held story once more; on any doubt or error it waits."""
+        if not clearable(causes):
+            return "review", reasons
+        self.stats["checked"] += 1
+        try:
+            verdict = second_read(self.llm, draft, doc, causes)
+        except (BudgetExceeded, LLMError, Refused):  # the story waits for a person
+            return "review", reasons
+        if not verdict.publish:
+            return "review", reasons
+        self.stats["cleared"] += 1
+        return "published", [*reasons, CLEARED_REASON]
+
     def write(self, candidate: Candidate, score: Score, lane: Lane) -> str:
         """Try one story: "written", "skipped" or "stop" (the budget ran out)."""
         stats, store, now = self.stats, self.store, self.now
@@ -236,9 +253,13 @@ class _Pass:
                 cluster_id=candidate.cluster_id, run_id=self.run_id, outcome=outcome, at=now
             )
             return "skipped"
-        status, reasons = route(candidate, score, verify(draft, doc))
+        issues = verify(draft, doc)
+        status, reasons = route(candidate, score, issues)
         if self.review_all and status == "published":
             status, reasons = "review", [REVIEW_ALL_REASON]
+        elif status == "review" and not self.review_all:
+            causes = hold_causes(candidate, score, issues)
+            status, reasons = self.second_read(draft, doc, causes, reasons)
         store.insert_story(
             cluster_id=candidate.cluster_id,
             run_id=self.run_id,

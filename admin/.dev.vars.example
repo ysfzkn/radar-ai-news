@@ -9,3 +9,6 @@ DEV_NO_AUTH=1
 # RESEND_API_KEY=
 # MAIL_FROM=bulten@example.com
 # PUBLIC_URL=https://example.workers.dev
+# Optional: who gets the mail about stories waiting for review (comma-separated); without it,
+# ADMIN_EMAILS. Needs the three settings above too.
+# ADMIN_MAIL_TO=owner@example.com

@@ -43,6 +43,7 @@ class Summary:
     admin_url: str | None
     waiting: int = 0  # unsent stories, counted when the push was skipped for missing settings
     mode: str = "normal"  # "normal" | "review_all" | "collect_only" (see radar.daily.MODES)
+    skipped: bool = False  # `--once` found today's run done: nothing was collected or written
 
 
 def _possessive(n: int) -> str:

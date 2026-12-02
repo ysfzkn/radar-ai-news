@@ -101,6 +101,8 @@ def test_run_agent_happy_path(store, now, run_id):
         "written_backlog": 0,
         "published": 1,
         "review": 1,
+        "checked": 1,
+        "cleared": 0,
         "skipped_thin": 0,
         "skipped_retry": 0,
         "skipped_duplicate": 0,

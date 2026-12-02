@@ -4,9 +4,13 @@ name: Daily
 # encrypted file on the branch `radar-state`. Nothing happens unless the repository
 # variable RADAR_ENABLED is "true". See docs/automation.md.
 
+# The admin Worker starts this workflow every night from 00:17 Istanbul time and again each
+# hour until 04:17 if no run of the day succeeded (see docs/automation.md). GitHub's own
+# schedule below is only a backup: it starts runs hours late, and with `once` a late run
+# finds the day done and only pushes what is left unsent.
 on:
   schedule:
-    - cron: "15 21 * * *" # 00:15 in Istanbul; GitHub may start it hours late
+    - cron: "41 21 * * *" # 00:41 in Istanbul; GitHub may start it hours late, or skip it
   workflow_dispatch:
     inputs:
       max_stories:
@@ -21,6 +25,10 @@ on:
           - review_all
           - collect_only
         default: normal
+      once:
+        description: "true: when today's run already succeeded, only push what is unsent (the admin's nightly start sets it)"
+        type: string
+        default: ""
 
 # The run's title names how it was started (the admin's run list shows it).
 run-name: ${{ format('Daily · {0}{1}', inputs.mode || 'normal', inputs.max_stories && format(' · {0}', inputs.max_stories) || '') }}
@@ -107,6 +115,7 @@ jobs:
           RADAR_DAILY_CAP_USD: ${{ vars.RADAR_DAILY_CAP_USD }}
           MAX_STORIES: ${{ inputs.max_stories }}
           RUN_MODE: ${{ inputs.mode }}
+          ONCE: ${{ github.event_name == 'schedule' && 'true' || inputs.once }}
         run: |
           args=()
           if [ -n "$MAX_STORIES" ]; then
@@ -121,6 +130,12 @@ jobs:
             review_all) args+=(--review-all) ;;
             collect_only) args+=(--collect-only) ;;
             *) echo "mode must be normal, review_all or collect_only."; exit 1 ;;
+          esac
+          # A scheduled start, or the admin's nightly one, runs at most once a day.
+          case "$ONCE" in
+            "" | false) ;;
+            true) args+=(--once) ;;
+            *) echo "once must be true or empty."; exit 1 ;;
           esac
           uv run radar daily "${args[@]}"
 

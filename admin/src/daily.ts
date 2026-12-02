@@ -13,6 +13,10 @@ import { dueSubscribers, markMailed } from "./subscribers";
 // may be hours late; whichever hourly job first finds stories within these hours sends them.
 export const SEND_FROM_HOUR = 7;
 export const SEND_UNTIL_HOUR = 22;
+// While a story that arrived today waits for a decision, the mail waits too, until this Istanbul
+// hour; from then on it goes with the published stories only. A reader is marked once mailed, so
+// a mail sent before the approvals would leave the approved stories out of it for good.
+export const HOLD_UNTIL_HOUR = 20;
 // Mails per call to Resend, and calls per hourly job: a ceiling on one job's work.
 export const BATCH_SIZE = 50;
 export const BATCHES_PER_RUN = 4;
@@ -52,6 +56,16 @@ export async function editionNumber(db: D1Database, now: Date): Promise<number> 
   return Math.max(1, row?.n ?? 1);
 }
 
+// Whether a story that arrived today (Istanbul day) still waits in review.
+export async function waitingToday(db: D1Database, now: Date): Promise<boolean> {
+  const { start, end } = istanbulDay(now);
+  const row = await db
+    .prepare("SELECT 1 AS one FROM stories WHERE status = 'review' AND received_at >= ? AND received_at < ? LIMIT 1")
+    .bind(start, end)
+    .first<{ one: number }>();
+  return row !== null;
+}
+
 export function mailStories(stories: readonly PublicStory[], lang: Lang): MailStory[] {
   const out: MailStory[] = [];
   for (const s of stories) {
@@ -86,12 +100,14 @@ export interface DailyOutcome {
   failed: boolean;
 }
 
-// null when nothing was due: sending is not set up, it is outside the sending hours, or today has
-// no published story yet.
+// null when nothing was due: sending is not set up, it is outside the sending hours, a story that
+// arrived today waits for a decision and it is before HOLD_UNTIL_HOUR, or today has no published
+// story yet.
 export async function sendDaily(env: Env, now: Date, cfg: MailConfig | null = mailConfig(env)): Promise<DailyOutcome | null> {
   if (!cfg) return null;
   const { day, hour } = istanbulClock(now);
   if (hour < SEND_FROM_HOUR || hour >= SEND_UNTIL_HOUR) return null;
+  if (hour < HOLD_UNTIL_HOUR && (await waitingToday(env.DB, now))) return null;
   const edition = await todaysEdition(env.DB, now);
   if (edition.length === 0) return null;
 

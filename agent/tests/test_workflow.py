@@ -56,9 +56,10 @@ def push_step() -> dict:
 
 def test_schedule_and_manual_trigger():
     on = triggers(load("daily.yml"))
-    assert on["schedule"] == [{"cron": "15 21 * * *"}]
+    assert on["schedule"] == [{"cron": "41 21 * * *"}]
     inputs = on["workflow_dispatch"]["inputs"]
-    assert list(inputs) == ["max_stories", "mode"]
+    assert list(inputs) == ["max_stories", "mode", "once"]
+    assert inputs["once"]["type"] == "string" and inputs["once"]["default"] == ""
     assert inputs["max_stories"]["type"] == "string"
     assert inputs["max_stories"]["default"] == ""
 
@@ -226,16 +227,18 @@ def test_dispatch_input_goes_through_env_and_is_checked():
     assert "inputs.max_stories" in run["env"]["MAX_STORIES"]
     assert "0-9" in run["run"] and "--max-stories" in run["run"]
     assert run["env"]["RUN_MODE"] == "${{ inputs.mode }}"
+    # A scheduled run has no inputs: it always runs at most once a day.
+    assert run["env"]["ONCE"] == "${{ github.event_name == 'schedule' && 'true' || inputs.once }}"
     assert "inputs." not in run["run"]  # inputs reach the script only through env
 
 
-def run_step_args(max_stories: str, mode: str) -> tuple[int, list[str]]:
+def run_step_args(max_stories: str, mode: str, once: str = "") -> tuple[int, list[str]]:
     """Runs the run step's script with `uv` replaced by a function that prints its words."""
     bash = shutil.which("bash")
     if bash is None:
         pytest.skip("bash is not available")
     script = "uv() { printf '%s\\n' \"$@\"; }\n" + steps()[step_index("daily")]["run"]
-    env = {**os.environ, "MAX_STORIES": max_stories, "RUN_MODE": mode}
+    env = {**os.environ, "MAX_STORIES": max_stories, "RUN_MODE": mode, "ONCE": once}
     done = subprocess.run([bash, "-c", script], env=env, capture_output=True, text=True)
     return done.returncode, done.stdout.splitlines()
 
@@ -252,6 +255,13 @@ def run_step_args(max_stories: str, mode: str) -> tuple[int, list[str]]:
 )
 def test_the_run_step_maps_the_inputs_to_flags(max_stories, mode, words):
     assert run_step_args(max_stories, mode) == (0, words)
+
+
+def test_the_once_input_adds_its_flag_and_nothing_else_passes():
+    assert run_step_args("", "", "true") == (0, ["run", "radar", "daily", "--once"])
+    assert run_step_args("", "", "false") == (0, ["run", "radar", "daily"])
+    code, words = run_step_args("", "", "yes; rm -rf /")
+    assert code == 1 and "radar" not in words
 
 
 @pytest.mark.parametrize(

@@ -13,5 +13,6 @@ beforeEach(async () => {
     env.DB.prepare("DELETE FROM stories"),
     env.DB.prepare("DELETE FROM run_dispatches"),
     env.DB.prepare("DELETE FROM subscribers"),
+    env.DB.prepare("DELETE FROM admin_notices"),
   ]);
 });

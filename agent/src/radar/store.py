@@ -196,6 +196,20 @@ class SqliteStore:
                 (_iso(finished_at), json.dumps(stats), run_id),
             )
 
+    def ran_today(self, since: datetime) -> bool:
+        """Whether a `run` started at or after `since` finished without an error and read
+        at least one source (a day on which every source failed is worth another try)."""
+        rows = self._conn.execute(
+            "SELECT stats FROM runs WHERE kind = 'run' AND started_at >= ? "
+            "AND finished_at IS NOT NULL",
+            (_iso(since),),
+        ).fetchall()
+        for row in rows:
+            stats = json.loads(row["stats"]) if row["stats"] else {}
+            if "error" not in stats and stats.get("sources_ok", 0) > 0:
+                return True
+        return False
+
     def last_run(self) -> dict | None:
         row = self._conn.execute("SELECT * FROM runs ORDER BY id DESC LIMIT 1").fetchone()
         if row is None:

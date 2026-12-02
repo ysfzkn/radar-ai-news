@@ -12,6 +12,7 @@ from typing import TextIO
 import httpx
 
 from radar import cli
+from radar.budget import day_start
 from radar.notify import (
     NotifyError,
     Summary,
@@ -134,13 +135,17 @@ def run_daily(
     llm_factory: Callable,
     out: TextIO,
     mode: str = "normal",
+    once: bool = False,
 ) -> int:
     """Collect, run and push; print one JSON summary line; notify when something needs it.
 
     `http(kind)` returns a new client for "sources", "admin" or "telegram"; `llm_factory`
     builds the model client from the meter. `mode` is one of MODES: "review_all" publishes
     nothing (every new story waits for review); "collect_only" stops after the collection:
-    no model client is built, no story is written and nothing is pushed. Returns 1 when a
+    no model client is built, no story is written and nothing is pushed. With `once`, a day
+    that already has a finished, error-free run is not collected or written again: only
+    stories left unsent are pushed (the scheduler may start the job more than once a night,
+    and GitHub's own schedule fires hours late). Returns 1 when a
     step failed or no source could be read, else 0.
     """
     if mode not in MODES:
@@ -161,6 +166,7 @@ def run_daily(
     token = env.get("RADAR_INGEST_TOKEN") or ""
     admin_url = origin(url) if url and allowed_url(url) else None
     store: SqliteStore | None = None
+    skipped = False
     try:
         try:
             sources = load_sources(str(resolve(str(sources_path))))
@@ -168,46 +174,51 @@ def run_daily(
         except Exception as exc:
             fail("collect", exc)
         if store is not None:
-            run_id = store.start_run("collect" if collect_only else "run", now)
-            record: dict = {}
-            error_name: str | None = None
-            try:
+            skipped = once and store.ran_today(day_start(now))
+            if not skipped:
+                run_id = store.start_run("collect" if collect_only else "run", now)
+                record: dict = {}
+                error_name: str | None = None
                 try:
-                    with http("sources") as client:
-                        try:
-                            collected, candidates = cli._collect_in_run(store, sources, client, now)
-                            record = dict(collected)
-                        except Exception as exc:
-                            fail("collect", exc)
-                            error_name = type(exc).__name__
-                        else:
+                    try:
+                        with http("sources") as client:
                             try:
-                                if not collect_only:
-                                    run_stats = _run_step(
-                                        store,
-                                        candidates,
-                                        client,
-                                        now,
-                                        run_id,
-                                        max_stories,
-                                        llm_factory,
-                                        mode == "review_all",
-                                    )
-                                    record |= run_stats
+                                collected, candidates = cli._collect_in_run(
+                                    store, sources, client, now
+                                )
+                                record = dict(collected)
                             except Exception as exc:
-                                fail("run", exc)
+                                fail("collect", exc)
                                 error_name = type(exc).__name__
-                except Exception as exc:  # the client could not be made or closed
-                    fail("collect" if not record else "run", exc)
-                    error_name = error_name or type(exc).__name__
-            except BaseException as exc:  # an interruption: record it, as `radar run` does
-                store.finish_run(run_id, datetime.now(UTC), {**record, "error": type(exc).__name__})
-                raise
-            store.finish_run(
-                run_id,
-                datetime.now(UTC),
-                {**record, "error": error_name} if error_name else record,
-            )
+                            else:
+                                try:
+                                    if not collect_only:
+                                        run_stats = _run_step(
+                                            store,
+                                            candidates,
+                                            client,
+                                            now,
+                                            run_id,
+                                            max_stories,
+                                            llm_factory,
+                                            mode == "review_all",
+                                        )
+                                        record |= run_stats
+                                except Exception as exc:
+                                    fail("run", exc)
+                                    error_name = type(exc).__name__
+                    except Exception as exc:  # the client could not be made or closed
+                        fail("collect" if not record else "run", exc)
+                        error_name = error_name or type(exc).__name__
+                except BaseException as exc:  # an interruption: record it, as `radar run` does
+                    error = {**record, "error": type(exc).__name__}
+                    store.finish_run(run_id, datetime.now(UTC), error)
+                    raise
+                store.finish_run(
+                    run_id,
+                    datetime.now(UTC),
+                    {**record, "error": error_name} if error_name else record,
+                )
             if collect_only:
                 pass  # nothing new was written, and this mode sends nothing anywhere
             elif not (failure and failure[0] == "collect"):
@@ -243,6 +254,7 @@ def run_daily(
         admin_url=admin_url,
         waiting=waiting,
         mode=mode,
+        skipped=skipped,
     )
     print(json.dumps(asdict(summary)), file=out)
     if needs_notice(summary):

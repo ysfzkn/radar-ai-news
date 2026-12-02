@@ -2,7 +2,7 @@ import { createScheduledController } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sample from "../fixtures/ingest-sample.json";
-import { BATCH_SIZE, BATCHES_PER_RUN, editionNumber, istanbulClock, sendDaily, todaysEdition } from "../src/daily";
+import { BATCH_SIZE, BATCHES_PER_RUN, HOLD_UNTIL_HOUR, editionNumber, istanbulClock, sendDaily, todaysEdition } from "../src/daily";
 import worker from "../src/index";
 import type { IngestStory } from "../src/schema";
 import { insertStories } from "../src/stories";
@@ -202,5 +202,55 @@ describe("the daily mail", () => {
     await worker.scheduled(createScheduledController({ scheduledTime: new Date(MORNING.getTime() + 3600_000) }), broken, {} as ExecutionContext);
     expect(err.mock.calls.map((c) => c[0])).toEqual(["newsletter: purge failed", "newsletter: daily mail failed"]);
     err.mockRestore();
+  });
+});
+
+describe("holding the mail while today's stories wait for a decision", () => {
+  const at = (istanbulHour: number) => new Date(Date.UTC(2026, 10, 23, istanbulHour - 3, 17));
+
+  it("sends nothing before HOLD_UNTIL_HOUR while a story that arrived today is in review", async () => {
+    expect(HOLD_UNTIL_HOUR).toBe(20);
+    await publish("2026-11-23T01:00:00.000Z");
+    await publish("2026-11-23T01:05:00.000Z", (s) => (s.status = "review"));
+    await reader();
+    expect(await sendDaily(mailEnv, MORNING)).toBeNull();
+    expect(await sendDaily(mailEnv, at(19))).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await mailedDays()).toEqual([null]);
+  });
+
+  it("from 20:00 sends the published stories only", async () => {
+    await publish("2026-11-23T01:00:00.000Z", (s) => (s.texts.tr.title = "Yayındaki haber"));
+    await publish("2026-11-23T01:05:00.000Z", (s) => {
+      s.status = "review";
+      s.texts.tr.title = "Bekleyen haber";
+    });
+    await reader();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await sendDaily(mailEnv, at(20))).toMatchObject({ sent: 1 });
+    log.mockRestore();
+    const text = batch()[0]!.text as string;
+    expect(text).toContain("Yayındaki haber");
+    expect(text).not.toContain("Bekleyen haber");
+  });
+
+  it("sends once nothing from today waits any more", async () => {
+    await publish("2026-11-23T01:00:00.000Z");
+    const waiting = await publish("2026-11-23T01:05:00.000Z", (s) => (s.status = "review"));
+    await reader();
+    expect(await sendDaily(mailEnv, MORNING)).toBeNull();
+    await env.DB.prepare("UPDATE stories SET status = 'rejected' WHERE uid = ?").bind(waiting).run();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await sendDaily(mailEnv, MORNING)).toMatchObject({ sent: 1 });
+    log.mockRestore();
+  });
+
+  it("is not held by a story from yesterday that still waits", async () => {
+    await publish("2026-11-23T01:00:00.000Z");
+    await publish("2026-11-22T20:59:00.000Z", (s) => (s.status = "review")); // 23:59 on the 22nd in Istanbul
+    await reader();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await sendDaily(mailEnv, MORNING)).toMatchObject({ sent: 1 });
+    log.mockRestore();
   });
 });

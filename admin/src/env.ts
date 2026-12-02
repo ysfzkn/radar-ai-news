@@ -4,6 +4,9 @@ export interface Env {
   ACCESS_TEAM_DOMAIN?: string; // e.g. "myteam.cloudflareaccess.com"
   ACCESS_AUD?: string;
   ADMIN_EMAILS?: string; // optional comma-separated allowlist
+  // Secret; comma-separated addresses that get the mail about stories waiting for review
+  // (src/notices.ts). Without it, ADMIN_EMAILS; without either, no such mail.
+  ADMIN_MAIL_TO?: string;
   DEV_NO_AUTH?: string; // "1" only in .dev.vars
   SITE_DEPLOY_HOOK?: string; // secret; an https URL that rebuilds the static site
   // Starting the daily workflow from /admin/run. Both are needed; without them the page says so.

@@ -131,6 +131,9 @@ export const COPY = {
   hasCommandReason: (where: string, fragment: string) => `${where}: komut benzeri metin içeriyor (${fragment})`,
   // The agent's reason for a story of a "Hepsi onaya" run (radar daily --review-all).
   reviewAllReason: "Hepsi onaya istenen bir çalıştırmadan: kendiliğinden yayınlanmadı.",
+  // The agent's reason for a story the verifier held and the second reader (a check model that
+  // compares the story with its source) let through, so it was published.
+  secondReaderReason: "Kontrol ajanı kaynakla karşılaştırdı ve yayına aldı",
   foreignTryHostReason: (host: string) => `“Dene” bağlantısı kaynakların dışında bir siteye gidiyor (${host})`,
 
   // Said after a successful action, from the redirect's `done` hint.

@@ -6,7 +6,7 @@ The agent can run by itself every morning on GitHub Actions. This page describes
 
 ## What the job does
 
-The workflow is `.github/workflows/daily.yml`. It is scheduled for 21:15 UTC (00:15 in Istanbul, just after the day turns there), so the edition is ready by morning even when GitHub starts the run late: its scheduler does not keep the minute, and the first scheduled runs of this repository started more than eight hours after their time. It can also be started by hand from the Actions tab.
+The workflow is `.github/workflows/daily.yml`. GitHub's own scheduler does not keep the minute: between 2026-11-21 and 2026-12-01 the scheduled runs started between 2 and 15 hours after their time, so the edition was sometimes not ready until the afternoon. The admin Worker therefore starts the workflow itself (`admin/src/nightly.ts`): its hourly job, at 00:17 Istanbul time, starts a normal run with the input `once=true`, and again every hour until 04:17 while no run of the day has succeeded (it gives up after three runs that did not succeed). A run takes a few minutes, so the edition is written, checked and pushed well before 06:00. The workflow's own schedule (21:41 UTC, 00:41 in Istanbul) stays as a backup; a scheduled run always runs with `once`. With `once` (`radar daily --once`), a day that already has a finished run that read at least one source and had no error is not collected or written again: the run only pushes stories left unsent and exits 0. A run started by hand from the Actions tab or the admin's run page leaves `once` empty and runs in full.
 
 It does nothing unless the repository variable `RADAR_ENABLED` is `true`. Two runs never overlap: a second one waits for the first (it is queued, not cancelled). The first job is stopped after 20 minutes, and the `radar daily` step alone after 15, so that a step that hangs still leaves time to save the state; the push job is stopped after 5.
 
@@ -139,7 +139,7 @@ This part has not been tried on GitHub.
 
 1. Push the repository to GitHub, and deploy the admin service and the site first ([admin.md](admin.md#deploy), [site.md](site.md#deploy)). The job pushes to the admin service; it cannot do that before it exists.
 2. Add the secrets and variables below under Settings, Secrets and variables, Actions, including `RADAR_ENABLED` set to `true`. The job, a manual run included, is skipped unless that variable is `true`. Generate `RADAR_STATE_KEY` rather than typing one (`openssl rand -base64 32`), paste it without a trailing newline, and keep a copy in a password manager: without it the saved state cannot be read.
-3. Start a first manual run (see below). Do it well away from 21:15 UTC, since the schedule is live from step 2 on.
+3. Start a first manual run (see below). Do it well away from 21:00–02:00 UTC, since the nightly start is live from step 2 on (a manual run that night makes the nightly start see the day as done).
 4. After the first run has been checked, leave `RADAR_ENABLED` on, or set it to anything else to stop the schedule again.
 
 | Name | Kind | What it is for | Needed |

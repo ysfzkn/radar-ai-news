@@ -24,6 +24,12 @@ describe("reasonView", () => {
       { kind: "other", label: "Not", text: "Hepsi onaya istenen bir çalıştırmadan: kendiliğinden yayınlanmadı.", raw: false },
     ],
     ["manual run: review requested!", { kind: "other", label: "Not", text: "manual run: review requested!", raw: true }],
+    // a story the verifier held and the agent's second reader cleared
+    [
+      "check: cleared by the second reader",
+      { kind: "other", label: "Not", text: "Kontrol ajanı kaynakla karşılaştırdı ve yayına aldı", raw: false },
+    ],
+    ["check: cleared by the second reader.", { kind: "other", label: "Not", text: "check: cleared by the second reader.", raw: true }],
   ])("turns %s into %o", (reason, expected) => {
     expect(reasonView(reason)).toEqual(expected);
   });

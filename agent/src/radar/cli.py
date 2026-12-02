@@ -428,6 +428,7 @@ def _run_daily(args: argparse.Namespace) -> int:
         llm_factory=_daily_llm,
         out=sys.stdout,
         mode=mode,
+        once=args.once,
     )
 
 
@@ -492,6 +493,11 @@ def main(argv: list[str] | None = None) -> int:
         "--collect-only",
         action="store_true",
         help="collect and store sources only: no model call, no story, no push",
+    )
+    p_daily.add_argument(
+        "--once",
+        action="store_true",
+        help="when today's run already finished without an error, only push what is unsent",
     )
     p_daily.set_defaults(run=_run_daily)
 

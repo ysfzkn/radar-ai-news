@@ -446,7 +446,9 @@ def test_cli_daily_passes_its_options(tmp_path, monkeypatch):
     assert cli.main(["daily", "--db", db, "--review-all", "--max-stories", "2"]) == 0
     assert seen["mode"] == "review_all" and seen["max_stories"] == 2
     assert cli.main(["daily", "--db", db, "--collect-only"]) == 0
-    assert seen["mode"] == "collect_only"
+    assert seen["mode"] == "collect_only" and seen["once"] is False
+    assert cli.main(["daily", "--db", db, "--once"]) == 0
+    assert seen["once"] is True and seen["mode"] == "normal"
 
 
 def test_cli_daily_refuses_contradicting_options(tmp_path, monkeypatch, capsys):
@@ -590,3 +592,44 @@ def test_a_needed_notice_without_a_channel_says_so_on_stderr(tmp_path, now, caps
     assert code == 0 and summary["review"] == 2
     assert world.to("api.telegram.org") == []
     assert capsys.readouterr().err.splitlines() == ["notice needed but no channel is configured"]
+
+
+def test_once_skips_a_day_that_already_ran_and_writes_nothing(tmp_path, now):
+    world = World(now)
+    code, first = daily(tmp_path, now, world, once=True)
+    assert code == 0 and first["skipped"] is False and first["run"]["written"] == 2
+    world2 = World(now)
+
+    def no_model(meter):
+        raise AssertionError("no model client on a skipped day")
+
+    code, again = daily(tmp_path, now + timedelta(hours=2), world2, factory=no_model, once=True)
+    assert code == 0 and again["skipped"] is True
+    assert again["run"] is None and again["collected"] == {}
+    assert world2.to("api.telegram.org") == []
+    assert all(not r.url.host.endswith(".test") for r in world2.requests)
+
+
+def test_once_still_pushes_what_an_earlier_run_left_unsent(tmp_path, now):
+    down = World(now, admin=lambda r: httpx.Response(503))
+    code, first = daily(tmp_path, now, down, once=True)
+    assert code == 1 and first["failed_step"] == "push"
+    world = World(now)
+    code, again = daily(tmp_path, now + timedelta(hours=1), world, once=True)
+    assert code == 0 and again["skipped"] is True and again["push"]["pushed"] == 2
+    assert again["review"] == 2
+
+
+def test_once_runs_again_after_a_day_with_every_source_down(tmp_path, now):
+    world = World(now)
+    world.sources_down = True
+    code, first = daily(tmp_path, now, world, once=True)
+    assert code == 1
+    code, again = daily(tmp_path, now + timedelta(hours=1), World(now), once=True)
+    assert code == 0 and again["skipped"] is False and again["run"]["written"] == 2
+
+
+def test_without_once_a_second_run_the_same_day_is_not_skipped(tmp_path, now):
+    daily(tmp_path, now, World(now))
+    code, again = daily(tmp_path, now + timedelta(hours=1), World(now))
+    assert again["skipped"] is False and again["collected"] != {}

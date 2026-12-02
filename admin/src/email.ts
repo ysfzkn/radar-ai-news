@@ -1,4 +1,5 @@
-// The newsletter's two mails, as subject, HTML and plain text. Pure: no imports, no clock, no
+// The newsletter's two mails, and the owner's notice of stories waiting for review, as subject,
+// HTML and plain text. Pure: no imports, no clock, no
 // network, so the same functions serve the Worker, the tests and the preview script.
 //
 // Mail clients run no script and keep little CSS, so the HTML is tables with inline styles, no
@@ -442,4 +443,71 @@ export function confirmMail(lang: MailLang, input: { confirmUrl: string; siteUrl
     "",
   ].join("\n");
   return { subject: copy.confirmSubject, html, text };
+}
+
+// ---------------------------------------------------------------------------
+// The owner's notice (src/notices.ts): stories wait for review. Turkish only, plain: the admin
+// screen is Turkish, and the mail only has to say how many wait and where to decide.
+// ---------------------------------------------------------------------------
+
+export type NoticeKind = "pending" | "reminder";
+
+export interface NoticeInput {
+  kind: NoticeKind;
+  /** All stories waiting in review. */
+  count: number;
+  /** Turkish titles of some of them (at most NOTICE_TITLES are shown). */
+  titles: string[];
+  /** The admin screen's address. */
+  adminUrl: string;
+}
+
+export const NOTICE_TITLES = 10;
+
+const NOTICE = {
+  subject: (count: number) => `Radar · ${count} haber onayını bekliyor`,
+  reminderSubject: (count: number) => `Radar · Hatırlatma: ${count} haber onayını bekliyor`,
+  label: { pending: "Onay bekleyen haber", reminder: "Hatırlatma" } as Record<NoticeKind, string>,
+  more: (n: number) => `ve ${n} haber daha`,
+  open: "Bekleyenleri aç",
+  rule: "Abonelere bülten, bekleyenler karara bağlanınca gider; en geç 20:00'de yayındakilerle gider.",
+};
+
+export function noticeMail(input: NoticeInput): Mail {
+  const subject = input.kind === "reminder" ? NOTICE.reminderSubject(input.count) : NOTICE.subject(input.count);
+  const shown = input.titles.slice(0, NOTICE_TITLES);
+  const more = input.count - shown.length;
+  const items = shown
+    .map((t) => `<li style="margin:0 0 8px">${esc(t)}</li>`)
+    .concat(more > 0 ? [`<li style="margin:0;list-style:none;color:${MUTED}">${esc(NOTICE.more(more))}</li>`] : [])
+    .join("");
+  const rows = `<tr><td class="px" style="padding:26px 30px 6px">
+<div style="font:12px ${MONO};letter-spacing:.12em;color:${ACCENT}">${esc(upper(NOTICE.label[input.kind], "tr"))}</div>
+<div class="lead" style="margin-top:8px;font:800 26px/1.15 ${SANS};letter-spacing:-.02em;color:${INK}">${esc(subject.replace(/^Radar · /, ""))}</div>
+<ul style="margin:16px 0 0;padding-left:20px;font:15px/1.5 ${SANS};color:${BODY}">${items}</ul>
+</td></tr>
+<tr><td class="px" align="center" style="padding:20px 30px 24px">${button(input.adminUrl, NOTICE.open, "tr")}</td></tr>
+<tr><td class="px" style="padding:16px 30px 22px;border-top:1px solid ${LINE};background:${BG}">
+<p style="margin:0;font:13px/1.6 ${SANS};color:${MUTED}">${esc(NOTICE.rule)}</p>
+</td></tr>`;
+  const html = shell({
+    lang: "tr",
+    title: subject,
+    preheader: NOTICE.rule,
+    masthead: masthead("tr", NOTICE.label[input.kind], input.adminUrl),
+    rows,
+    footer: "",
+  });
+  const text = [
+    `))) RADAR · ${subject.replace(/^Radar · /, "")}`,
+    "",
+    ...shown.map((t) => `- ${t}`),
+    ...(more > 0 ? [NOTICE.more(more)] : []),
+    "",
+    `${NOTICE.open}: ${input.adminUrl}`,
+    "",
+    NOTICE.rule,
+    "",
+  ].join("\n");
+  return { subject, html, text };
 }

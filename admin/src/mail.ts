@@ -62,7 +62,8 @@ export const confirmLink = (cfg: MailConfig, token: string): string => `${cfg.pu
 export const leaveLink = (cfg: MailConfig, token: string): string => `${cfg.publicUrl}/api/unsubscribe?token=${token}`;
 
 export interface Outgoing {
-  to: string;
+  /** One address, or several for the owner's notice (each sees the others: they are the owners). */
+  to: string | string[];
   mail: Mail;
   /** The reader's leave link: sent as List-Unsubscribe, so the mail client shows its own button. */
   leaveUrl?: string;
@@ -71,7 +72,7 @@ export interface Outgoing {
 function payload(cfg: MailConfig, out: Outgoing): Record<string, unknown> {
   return {
     from: cfg.from,
-    to: [out.to],
+    to: Array.isArray(out.to) ? out.to : [out.to],
     subject: out.mail.subject,
     html: out.mail.html,
     text: out.mail.text,

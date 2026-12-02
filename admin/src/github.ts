@@ -176,15 +176,24 @@ export async function listRuns(cfg: GithubConfig, limit: number = RUNS_SHOWN): P
 export interface RunInputs {
   mode: RunMode;
   stories: number | null; // 1..MAX_STORIES, or null for the default
+  // The nightly start from the hourly job (src/nightly.ts): the agent skips the run when today's
+  // already succeeded. Starts from the run page leave it out.
+  once?: boolean;
 }
 
 export type DispatchResult = { ok: true } | { ok: false; error: GithubFailure };
 
-// Starts the workflow on WORKFLOW_REF with the two inputs it declares, as strings.
+// Starts the workflow on WORKFLOW_REF with the inputs it declares, as strings. `once` is sent only
+// when asked for: GitHub refuses an input the workflow on main does not declare, so a start from
+// the run page does not depend on the workflow version that has it.
 export async function dispatchRun(cfg: GithubConfig, inputs: RunInputs): Promise<DispatchResult> {
   const body = JSON.stringify({
     ref: WORKFLOW_REF,
-    inputs: { mode: inputs.mode, max_stories: inputs.stories === null ? "" : String(inputs.stories) },
+    inputs: {
+      mode: inputs.mode,
+      max_stories: inputs.stories === null ? "" : String(inputs.stories),
+      ...(inputs.once ? { once: "true" } : {}),
+    },
   });
   const res = await call(`${workflowPath(cfg)}/dispatches`, {
     method: "POST",
