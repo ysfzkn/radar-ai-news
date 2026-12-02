@@ -265,6 +265,6 @@ The project's own Worker was deployed with these steps on 2026-11-20 and 21 (ste
 It needs two repository secrets (Settings → Secrets and variables → Actions), set once:
 
 - `CLOUDFLARE_API_TOKEN`: a token made in the Cloudflare dashboard (My Profile → API Tokens → Create Token → the "Edit Cloudflare Workers" template), with one permission added: Account → D1 → Edit. Limit it to the project's account.
-- `CLOUDFLARE_ACCOUNT_ID`: the account id shown on the Workers & Pages overview. Not a secret, but kept beside the token.
+- `CLOUDFLARE_ACCOUNT_ID`: the account id shown on the Workers & Pages overview (32 hexadecimal characters; not the zone id). Not a secret, but kept beside the token. A wrong id, or a token without D1 access to that account, makes the migration step fail with `code: 7403`.
 
-Without them the job stops at its first step with a message saying so. The job runs in the GitHub environment `production`, which GitHub creates on the first run; the secrets can also be moved there and the environment limited to `main`. This workflow has not run yet.
+Without them the job stops at its first step with a message saying so. The job runs in the GitHub environment `production`, which GitHub creates on the first run; the secrets can also be moved there and the environment limited to `main`. It first deployed the project's Worker on 2026-12-02.
